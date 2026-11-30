@@ -6,7 +6,7 @@
  *
  * Make sure to import this package:
  * ```
- * import _ "github.com/Jille/grpc-multi-resolver"
+ * import _ "github.com/buurzx/grpc-multi-resolver"
  * ```
  */
 package multiresolver
