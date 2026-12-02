@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 
+	// Initialize the original builder first so existing imports cannot override ours.
+	_ "github.com/Jille/grpc-multi-resolver"
 	"google.golang.org/grpc/resolver"
 	"google.golang.org/grpc/serviceconfig"
 )
