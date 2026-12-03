@@ -2,7 +2,9 @@
 
 Package multiresolver allows you to Dial to multiple hosts/IPs as a single ClientConn.
 
-Make sure to import this package:
+For a single channel, import `github.com/buurzx/grpc-multi-resolver/multiresolver` and pass `grpc.WithResolvers(multiresolver.NewBuilder())`. This does not register or replace a global resolver.
+
+To opt into process-wide registration instead:
 
 ```go
 import _ "github.com/buurzx/grpc-multi-resolver"

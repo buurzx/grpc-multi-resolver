@@ -40,7 +40,7 @@ func (cc *startupClientConn) UpdateState(s resolver.State) error {
 func TestBuildPreparesChildrenBeforeFirstUpdate(t *testing.T) {
 	cc := &startupClientConn{}
 	target := ParseTarget("multi:///startup-test:///192.0.2.1:443,startup-test:///192.0.2.2:443")
-	r, err := (builder{}).Build(target, cc, resolver.BuildOptions{})
+	r, err := NewBuilder().Build(target, cc, resolver.BuildOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

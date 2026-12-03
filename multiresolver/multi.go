@@ -1,14 +1,4 @@
-/*
- * Package multiresolver allows you to Dial to multiple hosts/IPs as a single ClientConn.
- *
- * Usage: multi:///127.0.0.1:1234,dns://example.org:1234
- * Note the triple slash at the beginning.
- *
- * Make sure to import this package:
- * ```
- * import _ "github.com/buurzx/grpc-multi-resolver"
- * ```
- */
+// Package multiresolver provides a multi-target gRPC resolver without global registration.
 package multiresolver
 
 import (
@@ -16,14 +6,13 @@ import (
 	"strings"
 	"sync"
 
-	// Initialize the original builder first so existing imports cannot override ours.
-	_ "github.com/Jille/grpc-multi-resolver"
 	"google.golang.org/grpc/resolver"
 	"google.golang.org/grpc/serviceconfig"
 )
 
-func init() {
-	resolver.Register(builder{})
+// NewBuilder returns a stateless multi builder for grpc.WithResolvers.
+func NewBuilder() resolver.Builder {
+	return builder{}
 }
 
 type builder struct {
