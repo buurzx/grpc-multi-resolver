@@ -54,38 +54,37 @@ func (builder) Build(target resolver.Target, cc resolver.ClientConn, opts resolv
 }
 
 type partialClientConnGroup struct {
+	// Serialize child state changes and their publication, so an older snapshot
+	// cannot reach the balancer after a newer one.
+	mu    sync.Mutex
 	cc    resolver.ClientConn
 	parts []partialClientConn
 }
 
-func (pccg *partialClientConnGroup) updateState() {
+// publishLocked sends the aggregate while the caller still holds mu.
+func (pccg *partialClientConnGroup) publishLocked() {
 	s := resolver.State{}
-	pccg.parts[0].mtx.Lock()
 	s.ServiceConfig = pccg.parts[0].state.ServiceConfig
 	s.Attributes = pccg.parts[0].state.Attributes
-	pccg.parts[0].mtx.Unlock()
 	for i := range pccg.parts {
 		p := &pccg.parts[i]
-		p.mtx.Lock()
 		s.Addresses = append(s.Addresses, p.state.Addresses...)
-		p.mtx.Unlock()
 	}
 	pccg.cc.UpdateState(s)
 }
 
 type partialClientConn struct {
 	parent *partialClientConnGroup
-
-	mtx   sync.Mutex
-	state resolver.State
+	state  resolver.State
 }
 
 // UpdateState updates the state of the ClientConn appropriately.
 func (cc *partialClientConn) UpdateState(s resolver.State) error {
-	cc.mtx.Lock()
+	cc.parent.mu.Lock()
+	defer cc.parent.mu.Unlock()
+
 	cc.state = s
-	cc.mtx.Unlock()
-	cc.parent.updateState()
+	cc.parent.publishLocked()
 	return nil
 }
 
@@ -102,10 +101,11 @@ func (cc *partialClientConn) ReportError(err error) {
 //
 // Deprecated: Use UpdateState instead.
 func (cc *partialClientConn) NewAddress(addresses []resolver.Address) {
-	cc.mtx.Lock()
+	cc.parent.mu.Lock()
+	defer cc.parent.mu.Unlock()
+
 	cc.state.Addresses = addresses
-	cc.mtx.Unlock()
-	cc.parent.updateState()
+	cc.parent.publishLocked()
 }
 
 // NewServiceConfig is called by resolver to notify ClientConn a new
@@ -113,10 +113,12 @@ func (cc *partialClientConn) NewAddress(addresses []resolver.Address) {
 //
 // Deprecated: Use UpdateState instead.
 func (cc *partialClientConn) NewServiceConfig(serviceConfig string) {
-	cc.mtx.Lock()
-	cc.state.ServiceConfig = cc.ParseServiceConfig(serviceConfig)
-	cc.mtx.Unlock()
-	cc.parent.updateState()
+	config := cc.ParseServiceConfig(serviceConfig)
+	cc.parent.mu.Lock()
+	defer cc.parent.mu.Unlock()
+
+	cc.state.ServiceConfig = config
+	cc.parent.publishLocked()
 }
 
 // ParseServiceConfig parses the provided service config and returns an

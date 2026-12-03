@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc/resolver"
 	"google.golang.org/grpc/resolver/manual"
@@ -48,5 +49,54 @@ func TestBuildPreparesChildrenBeforeFirstUpdate(t *testing.T) {
 	addresses := []resolver.Address{{Addr: "192.0.2.1:443"}, {Addr: "192.0.2.2:443"}}
 	if !reflect.DeepEqual(cc.state.Addresses, addresses) {
 		t.Errorf("published addresses = %v, want %v", cc.state.Addresses, addresses)
+	}
+}
+
+// delayedPublication holds the two-address snapshot just before the balancer
+// applies it. The one-address snapshot represents withdrawal of the second child.
+type delayedPublication struct {
+	resolver.ClientConn
+	started   chan struct{}
+	release   chan struct{}
+	published chan resolver.State
+}
+
+func (cc *delayedPublication) UpdateState(s resolver.State) error {
+	if len(s.Addresses) == 2 {
+		close(cc.started)
+		<-cc.release
+	}
+	cc.published <- s
+	return nil
+}
+
+func TestWithdrawalCannotBeOvertakenByAnOlderPublication(t *testing.T) {
+	cc := &delayedPublication{
+		started: make(chan struct{}), release: make(chan struct{}),
+		published: make(chan resolver.State, 2),
+	}
+	group := partialClientConnGroup{cc: cc, parts: make([]partialClientConn, 2)}
+	a, b := &group.parts[0], &group.parts[1]
+	a.parent, b.parent = &group, &group
+	b.state = resolver.State{Addresses: []resolver.Address{{Addr: "192.0.2.2:443"}}}
+	keep := resolver.State{Addresses: []resolver.Address{{Addr: "192.0.2.1:443"}}}
+
+	go a.UpdateState(keep)
+	<-cc.started
+	withdrawn := make(chan struct{})
+	go func() {
+		b.UpdateState(resolver.State{})
+		close(withdrawn)
+	}()
+	select {
+	case <-withdrawn: // Broken implementation: removal reached the balancer first.
+	case <-time.After(50 * time.Millisecond): // Serialized publication waits for release.
+	}
+	close(cc.release)
+	<-withdrawn
+	<-cc.published
+	last := <-cc.published
+	if !reflect.DeepEqual(last.Addresses, keep.Addresses) {
+		t.Fatalf("final addresses = %v, withdrawn address returned; want %v", last.Addresses, keep.Addresses)
 	}
 }
